@@ -138,6 +138,25 @@ export async function addAssetToAlbum(albumId: string, assetId: string) {
   );
 }
 
+export async function deleteImmichAlbum(albumId: string) {
+  console.log(`deleting immich album ${albumId}...`);
+  await axios.delete(`${BASE_URL}/albums/${albumId}`, {
+    headers: { "x-api-key": API_KEY },
+  });
+}
+
+export async function deleteImmichAssets(assetIds: string[]) {
+  if (!assetIds.length) return;
+  console.log(`deleting immich assets [${assetIds.join(", ")}]...`);
+  await axios.delete(`${BASE_URL}/assets`, {
+    headers: {
+      "x-api-key": API_KEY,
+      "Content-Type": "application/json",
+    },
+    data: { ids: assetIds, force: true },
+  });
+}
+
 export async function getOrCreateAvatarsAlbum(): Promise<string> {
   console.log("getting or creating avatar in immich service...");
   // Get all albums

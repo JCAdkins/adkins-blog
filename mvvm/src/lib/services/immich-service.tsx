@@ -1,7 +1,26 @@
 import axios, { AxiosError } from "axios";
 
-export async function uploadImages(files: File[]): Promise<any[]> {
-  if (!files.length) return [];
+export interface UploadError {
+  filename: string;
+  message: string;
+}
+
+export interface UploadImagesResult {
+  images: any[];
+  errors: UploadError[];
+}
+
+export interface UploadProgress {
+  percent: number;
+  /** Estimated seconds remaining for the browser->backend transfer, or null if not yet known. */
+  secondsRemaining: number | null;
+}
+
+export async function uploadImages(
+  files: File[],
+  onProgress?: (progress: UploadProgress) => void,
+): Promise<UploadImagesResult> {
+  if (!files.length) return { images: [], errors: [] };
 
   const tokenRes = await axios.get("/api/auth/token");
   const { token } = tokenRes.data;
@@ -17,12 +36,33 @@ export async function uploadImages(files: File[]): Promise<any[]> {
         headers: { Authorization: `Bearer ${token}` },
         maxBodyLength: Infinity,
         maxContentLength: Infinity,
+        onUploadProgress: (event) => {
+          if (onProgress && event.total) {
+            const percent = Math.round((event.loaded / event.total) * 100);
+            // axios computes a rolling transfer rate for us (event.rate,
+            // bytes/sec) and derives `estimated` (seconds remaining) from it.
+            // It's noisy for the first second or two, then settles down.
+            const secondsRemaining =
+              typeof event.estimated === "number" && isFinite(event.estimated)
+                ? event.estimated
+                : null;
+            onProgress({ percent, secondsRemaining });
+          }
+        },
       },
     );
-    return res.data;
+    // Backend now returns { images, errors } instead of a bare array, so
+    // partial failures in a batch don't take down the whole upload.
+    return res.data as UploadImagesResult;
   } catch (error) {
     console.error("Error uploading images:", error);
-    return [];
+    return {
+      images: [],
+      errors: files.map((file) => ({
+        filename: file.name,
+        message: "Upload failed",
+      })),
+    };
   }
 }
 

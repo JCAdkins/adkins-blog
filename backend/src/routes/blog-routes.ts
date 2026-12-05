@@ -7,7 +7,7 @@ import {
   deleteBlogPostController,
   getFeaturedBlogPosts,
 } from "../controllers/blogPostController.js";
-import { verifyToken } from "../middleware.js";
+import { verifyToken, requireAdmin } from "../middleware.js";
 
 const router = express.Router();
 
@@ -24,6 +24,6 @@ router.get("/featured", getFeaturedBlogPosts);
 router.get("/:id", getBlogById);
 
 // Delete a blog post by ID
-router.delete("/:id", deleteBlogPostController);
+router.delete("/:id", verifyToken, requireAdmin, deleteBlogPostController);
 
 export default router;

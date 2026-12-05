@@ -18,7 +18,7 @@ import {
   resetPasswordController,
   verifyEmailController,
 } from "../controllers/usersController.js";
-import { verifyToken } from "../middleware.js";
+import { verifyToken, requireAdmin } from "../middleware.js";
 import multer from "multer";
 
 const router = express.Router();
@@ -26,7 +26,7 @@ const upload = multer({ dest: "avatars/" });
 
 router.get("/email/:email([^/]+)", getUserByEmailController);
 router.get("/username/:username([^/]+)", getUserByUsernameController);
-router.get("/", getAllUsersController);
+router.get("/", verifyToken, requireAdmin, getAllUsersController);
 router.get("/me", verifyToken, getMeController);
 router.get("/me/sessions", verifyToken, getUserSessionsController);
 router.patch("/me", verifyToken, updateUserController);

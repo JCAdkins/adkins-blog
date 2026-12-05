@@ -2,8 +2,6 @@
 
 import axios from "axios";
 import { User } from "next-auth";
-import { redirect } from "next/navigation";
-import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { getAuthToken } from "../utils";
 import { UserDb } from "@/models/userDb";
@@ -16,8 +14,7 @@ import {
   ProfileFormValues,
 } from "@/schemas/settings";
 import { UserSession } from "@/models/userSession";
-
-const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET;
+import { Key } from "react";
 
 /*++===========================================================================================================++
   ||                                           USER DATABASE QUERIES                                           ||
@@ -332,6 +329,18 @@ export async function createBlog(blogData: NewBlog) {
     maxBodyLength: Infinity,
     maxContentLength: Infinity,
   });
+}
+
+export async function deleteBlog(id: Key | null | undefined) {
+  const tokenRes = await axios.get("/api/auth/token");
+  const { token } = tokenRes.data;
+  const url = `${process.env.NEXT_PUBLIC_BASE_URL}/blog/${id}`;
+  const res = await axios.delete(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return res.data;
 }
 
 // Doesn't need secured

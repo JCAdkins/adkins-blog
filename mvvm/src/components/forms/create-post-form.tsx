@@ -21,11 +21,26 @@ const genreOptions = [
   "news",
 ] as const;
 
+/** Formats a seconds count as "2m 14s" / "38s", or null if not yet known. */
+function formatTimeRemaining(seconds: number | null): string | null {
+  if (seconds === null || !isFinite(seconds) || seconds < 0) return null;
+  if (seconds < 1) return "less than a second";
+  if (seconds < 60) return `${Math.ceil(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const secs = Math.round(seconds % 60);
+  return `${minutes}m ${secs}s`;
+}
+
 export default function CreatePostForm() {
   const router = useRouter();
   const { data: session } = useSession();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(
+    null,
+  );
+  const [finishingUp, setFinishingUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formState, setFormState] = useState({
     title: "",
@@ -54,15 +69,42 @@ export default function CreatePostForm() {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
+    setUploadProgress(formState.images.length > 0 ? 0 : null);
+    setSecondsRemaining(null);
+    setFinishingUp(false);
 
     try {
       const token = (session as any)?.token;
       if (!token) throw new Error("Unauthorized");
 
-      // 1. Upload images first
-      const imageUrls = await uploadImages(formState.images);
+      // 1. Upload images first (bounded concurrency happens server-side;
+      // this tracks the browser->backend transfer specifically — once it
+      // hits 100%, the backend is still forwarding to Immich, which we
+      // can't measure progress on from here, so we switch to a simple
+      // "finishing up" state instead of a stalled progress bar.
+      const { images: imageUrls, errors: uploadErrors } = await uploadImages(
+        formState.images,
+        ({ percent, secondsRemaining }) => {
+          setUploadProgress(percent);
+          setSecondsRemaining(secondsRemaining);
+          if (percent >= 100) setFinishingUp(true);
+        },
+      );
 
-      // 2. Create the blog post with returned image data
+      if (formState.images.length > 0 && imageUrls.length === 0) {
+        // Every image in the batch failed — don't create a post with no
+        // photos when the user clearly meant to include some.
+        setError(
+          `All ${formState.images.length} image(s) failed to upload. Please try again.`,
+        );
+        setSubmitting(false);
+        setUploadProgress(null);
+        setSecondsRemaining(null);
+        setFinishingUp(false);
+        return;
+      }
+
+      // 2. Create the blog post with whatever images made it through
       await createBlog({
         title: formState.title,
         description: formState.description,
@@ -71,6 +113,11 @@ export default function CreatePostForm() {
         featured: String(formState.featured),
         images: imageUrls,
       });
+
+      if (uploadErrors.length > 0) {
+        // Post was created, but let the user know some images didn't make it.
+        console.warn("Some images failed to upload:", uploadErrors);
+      }
 
       router.push("/admin");
     } catch (err) {
@@ -81,6 +128,9 @@ export default function CreatePostForm() {
       }
     } finally {
       setSubmitting(false);
+      setUploadProgress(null);
+      setSecondsRemaining(null);
+      setFinishingUp(false);
     }
   };
 
@@ -161,6 +211,26 @@ export default function CreatePostForm() {
   return (
     <div className="space-y-6">
       {error && <p className="text-sm text-red-500">{error}</p>}
+      {uploadProgress !== null && (
+        <div className="space-y-1">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+            <div
+              className="h-full bg-blue-500 transition-all"
+              style={{ width: `${uploadProgress}%` }}
+            />
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {finishingUp
+              ? "Finishing up on the server..."
+              : (() => {
+                  const label = formatTimeRemaining(secondsRemaining);
+                  return `Uploading images... ${uploadProgress}%${
+                    label ? ` \u2014 about ${label} remaining` : ""
+                  }`;
+                })()}
+          </p>
+        </div>
+      )}
       <form
         onSubmit={async (e) => {
           if (step === steps.length - 1) {

@@ -1,1 +1,2 @@
-SELECT * FROM "Notification"
+DELETE FROM "User"
+WHERE id = '947f7130-a726-401c-9625-710a96181723';

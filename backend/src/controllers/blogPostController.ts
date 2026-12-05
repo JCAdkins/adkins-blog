@@ -108,6 +108,10 @@ export async function deleteBlogPostController(
     await deleteBlogPost(id);
     res.json({ message: "Blog post deleted successfully" });
   } catch (error) {
+    if (error instanceof Error && error.message === "Blog post not found") {
+      res.status(404).json({ message: "Blog post not found" });
+      return;
+    }
     console.error("Error deleting blog post:", error);
     res.status(500).json({ message: "Internal Server Error" });
   }

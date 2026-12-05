@@ -38,6 +38,24 @@ export const verifyToken = (
   }
 };
 
+export const requireAdmin = (
+  req: AuthenticatedRequest,
+  res: express.Response,
+  next: express.NextFunction,
+): void => {
+  if (!req.user) {
+    res.status(401).json({ error: "Unauthorized: Missing user" });
+    return;
+  }
+
+  if (req.user.role !== "admin") {
+    res.status(403).json({ error: "Forbidden: Admin access required" });
+    return;
+  }
+
+  next();
+};
+
 export const requireVerifiedUser = async (
   req: AuthenticatedRequest,
   res: express.Response,

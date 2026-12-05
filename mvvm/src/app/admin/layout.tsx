@@ -1,37 +1,18 @@
-"use client";
+import { ReactNode } from "react";
+import { redirect } from "next/navigation";
+import { auth } from "@/app/(auth)/auth";
+import AdminShell from "./admin-shell";
 
-import { ReactNode, useState } from "react";
-import AdminSidebar from "@/components/sidebars/admin-sidebar";
-import AdminHeader from "@/components/headers/admin-header";
-import { MessageProvider } from "@/contexts/message-context";
-import AdminMobileSidebar from "@/components/sidebars/admin-mobile-sidebar";
+export default async function AdminLayout({ children }: { children: ReactNode }) {
+  const session = await auth();
 
-export default function AdminLayout({ children }: { children: ReactNode }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  if (!session?.user) {
+    redirect("/login");
+  }
 
-  return (
-    <MessageProvider>
-      <div className="flex h-screen">
-        {/* Sidebar on desktop */}
-        <div className="hidden md:block">
-          <AdminSidebar />
-        </div>
+  if (session.user.role !== "admin") {
+    redirect("/");
+  }
 
-        {/* Mobile drawer */}
-        <div className="bg-sidebar block md:hidden">
-          <AdminMobileSidebar
-            open={drawerOpen}
-            onOpenChange={setDrawerOpen}
-            onMenuClick={() => setDrawerOpen(true)}
-          />
-        </div>
-
-        {/* Main content */}
-        <div className="flex w-full grow flex-col">
-          <AdminHeader onMenuClick={() => setDrawerOpen(true)} />
-          <main className="overflow-y-auto p-4">{children}</main>
-        </div>
-      </div>
-    </MessageProvider>
-  );
+  return <AdminShell>{children}</AdminShell>;
 }

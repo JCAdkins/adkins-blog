@@ -12,10 +12,24 @@ interface CustomRequest extends express.Request {
   file?: Express.Multer.File;
 }
 
+// Max number of images uploaded to Immich at the same time. Uploading
+// everything in one big Promise.all() was overwhelming the backend/Immich
+// on larger batches, so we process a bounded number concurrently instead.
+// Client-side compression (see image-compression.ts on the frontend) keeps
+// individual payloads small enough that we can afford more parallelism here
+// than we could with full-resolution originals.
+const UPLOAD_CONCURRENCY = 6;
+
+interface UploadError {
+  filename: string;
+  message: string;
+}
+
 export async function postNewImage(req: CustomRequest, res: express.Response) {
+  const uploadedFiles = req.files as Express.Multer.File[] | undefined;
+
   try {
     console.log("Creating new image.");
-    const uploadedFiles = req.files;
 
     if (!uploadedFiles || !Array.isArray(uploadedFiles)) {
       console.error("No file found on req.file");
@@ -23,24 +37,54 @@ export async function postNewImage(req: CustomRequest, res: express.Response) {
       return;
     }
 
-    const urls = await Promise.all(
-      uploadedFiles.map(async (file: any) => {
+    // Preserve input order in the results array even though files complete
+    // out of order under concurrency.
+    const images: any[] = new Array(uploadedFiles.length).fill(null);
+    const errors: UploadError[] = [];
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < uploadedFiles.length) {
+        const index = cursor++;
+        const file = uploadedFiles[index];
         const filePathOnServer = file.path;
-        const binaryData = fs.createReadStream(filePathOnServer);
-        const result = await PostNewImmichImage(binaryData, file);
 
-        // Clean up after successful upload
-        fs.unlinkSync(filePathOnServer);
+        try {
+          const binaryData = fs.createReadStream(filePathOnServer);
+          const result = await PostNewImmichImage(binaryData, file);
+          images[index] = result;
+        } catch (err) {
+          console.error(`Failed to upload ${file.originalname}:`, err);
+          errors.push({
+            filename: file.originalname,
+            message: err instanceof Error ? err.message : "Upload failed",
+          });
+        } finally {
+          // Clean up this file's temp copy as soon as we're done with it,
+          // whether it succeeded or failed, instead of waiting for the batch.
+          if (fs.existsSync(filePathOnServer)) {
+            fs.unlinkSync(filePathOnServer);
+          }
+        }
+      }
+    };
 
-        return result;
-      }),
-    );
+    const workerCount = Math.min(UPLOAD_CONCURRENCY, uploadedFiles.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
 
-    res.status(200).json(urls);
+    const successfulImages = images.filter(Boolean);
+
+    // 207 (Multi-Status) when some files failed but others made it through,
+    // so the frontend can tell partial success apart from total failure.
+    res.status(errors.length > 0 ? 207 : 200).json({
+      images: successfulImages,
+      errors,
+    });
   } catch (error) {
-    // Clean up any remaining temp files if something went wrong
-    if (req.files && Array.isArray(req.files)) {
-      req.files.forEach((file: any) => {
+    // Clean up any remaining temp files if something went wrong outside the
+    // per-file try/catch above.
+    if (uploadedFiles && Array.isArray(uploadedFiles)) {
+      uploadedFiles.forEach((file: any) => {
         if (fs.existsSync(file.path)) {
           fs.unlinkSync(file.path);
         }

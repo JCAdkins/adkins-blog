@@ -1,4 +1,4 @@
-import { verifyToken } from "../middleware.js";
+import { verifyToken, requireAdmin } from "../middleware.js";
 import {
   fetchAllMessages,
   unreadMessageCount,
@@ -8,10 +8,10 @@ import express from "express";
 
 const router = express.Router();
 
-router.get("/unread/count", verifyToken, unreadMessageCount);
+router.get("/unread/count", verifyToken, requireAdmin, unreadMessageCount);
 
-router.get("/", verifyToken, fetchAllMessages);
+router.get("/", verifyToken, requireAdmin, fetchAllMessages);
 
-router.post("/mark-read", verifyToken, markMessageAsRead);
+router.post("/mark-read", verifyToken, requireAdmin, markMessageAsRead);
 
 export default router;
